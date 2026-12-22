@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LED Matrix installer</title>
+<meta name="description" content="Install the LED Matrix editor on an Adafruit MatrixPortal S3 and connect it to Wi-Fi.">
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#1b1d20;color:#eceded;font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:3rem 1.25rem}
+h1{font-size:1.6rem;line-height:1.25;margin:0 0 .5rem}
+h2{font-size:1.2rem;margin:2.5rem 0 .5rem;padding-top:1.5rem;border-top:1px solid #3b3f45}
+ol{padding-left:1.3rem;margin:.75rem 0}
+li{margin:.5rem 0}
+form{max-width:27rem}
+p{margin:.5rem 0}
+.dim{color:#a9adb3}
+label{display:block;margin:1.1rem 0 .3rem}
+input{font:inherit;width:100%;padding:.65rem .75rem;background:#0b0c0d;color:inherit;border:1px solid #6b7078;border-radius:6px}
+.show{display:flex;align-items:center;gap:.5rem;margin:.6rem 0 0}
+.show input{width:auto}
+button,.button{display:inline-block;text-decoration:none;font:inherit;font-weight:600;margin-top:1.4rem;padding:.7rem 1.2rem;border:0;border-radius:6px;background:#ffb84d;color:#1a1204;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid #ffb84d;outline-offset:2px}
+a:not(.button){color:#ffb84d}
+.out{margin-top:1.25rem;min-height:1.5rem}
+.out.bad{color:#ff8a7a}
+progress{display:block;width:100%;height:12px;margin-top:1.25rem;accent-color:#ffb84d}
+summary{cursor:pointer;margin-top:1rem;color:#a9adb3}
+</style>
+</head>
+<body>
+<main>
+<h1>Install the LED Matrix editor</h1>
+<p>Control every LED on a 64×32 HUB75 panel from a web page. You need an Adafruit MatrixPortal S3, a USB-C data cable and a computer.</p>
+
+<h2>1. Install</h2>
+<p>Use Google Chrome or Microsoft Edge on a computer. This replaces the program on the board, so back up any files you want to keep first.</p>
+<ol>
+  <li>Plug the board into this computer.</li>
+  <li>Hold <b>BOOT</b>, press and release <b>RESET</b>, then release <b>BOOT</b>. The panel stops showing anything new.</li>
+  <li>Click <b>Install</b> and pick the <b>ESP32</b> device in the list that opens.</li>
+</ol>
+<button id="install">Install</button>
+<progress id="bar" max="100" value="0" aria-label="Install progress" hidden></progress>
+<div id="flashOut" class="out" role="status"></div>
+<details>
+  <summary>Install without Chrome or Edge</summary>
+  <ol>
+    <li><a href="firmware/LedMatrix.uf2" download>Download LedMatrix.uf2</a>.</li>
+    <li>Press <b>RESET</b> twice, about half a second apart. A drive named <b>MATRXS3BOOT</b> appears.</li>
+    <li>Copy the file onto that drive. The board restarts by itself. Your computer may show a copy error at that point. You can ignore it.</li>
+  </ol>
+</details>
+
+<h2>2. Connect to Wi-Fi</h2>
+<p>The details go straight to the board over the USB cable, not over the internet.</p>
+
+<section id="one">
+  <button id="connect">Choose the board</button>
+  <p class="dim">In the list that opens, pick <b>MatrixPortal ESP32_S3</b>.</p>
+</section>
+
+<form id="two" hidden autocomplete="off">
+  <label for="ssid">Network name (2.4 GHz)</label>
+  <input id="ssid" list="nets" maxlength="32" required autocapitalize="none" autocorrect="off" spellcheck="false">
+  <datalist id="nets"></datalist>
+  <label for="pass">Password</label>
+  <input id="pass" type="password" maxlength="63" autocomplete="off">
+  <label class="show"><input type="checkbox" id="reveal"> Show password</label>
+  <button id="go">Save and connect</button>
+</form>
+<div id="out" class="out" role="status"></div>
+<p class="dim">No Chrome or Edge? Join the <b>LED-Matrix</b> Wi-Fi hotspot with the password <b>ledmatrix</b>, then open http://192.168.77.1/wifi.</p>
+
+<h2>3. Draw</h2>
+<p>Open the address shown on the panel, or <a href="http://ledmatrix.local/">http://ledmatrix.local</a>, on any device on the same Wi-Fi.</p>
+<p class="dim"><a href="https://github.com/nishithdev/matrixportal-led-editor">Source code and help</a></p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let port, buffer = '', timer = 0, scanTimer = 0, joining = false;
+const enc = new TextEncoder();
+
+function say(text, bad) { $('out').className = bad ? 'out bad' : 'out'; $('out').textContent = text; }
+async function send(line) {
+  const w = port.writable.getWriter();
+  try { await w.write(enc.encode(line + '\n')); } finally { w.releaseLock(); }
+}
+async function readLoop() {
+  const dec = new TextDecoder();
+  try {
+    while (port.readable) {
+      const r = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await r.read();
+          if (done) break;
+          buffer += dec.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          for (const l of lines) onLine(l.replace(/\r$/, ''));
+        }
+      } finally { r.releaseLock(); }
+    }
+  } catch {}
+  clearTimeout(timer);
+  clearTimeout(scanTimer);
+  joining = false;
+  $('two').hidden = true;
+  $('one').hidden = false;
+  say('The board was disconnected. Check the USB cable, then choose the board again.', true);
+}
+function onLine(l) {
+  if (/^(net|scan|status|wifi): /.test(l)) clearTimeout(scanTimer);
+  if (l.startsWith('net: ')) {
+    const name = l.slice(l.indexOf('\t') + 1);
+    if ([...$('nets').children].some(o => o.value === name)) return;
+    const o = document.createElement('option');
+    o.value = name;
+    $('nets').append(o);
+  } else if (l === 'scan: done') {
+    if (!joining) say($('nets').children.length ? 'Board connected. Pick your network or type its name.' : 'Board connected, but it found no networks. Type the name yourself.');
+  } else if (l === 'wifi: invalid') finish('A Wi-Fi password has 8 to 63 characters. Leave it empty for an open network.', true);
+  else if (l === 'wifi: not found') finish('The board could not find that network. Check the name, and that it is a 2.4 GHz network.', true);
+  else if (l === 'wifi: failed') finish('The board could not join. Check the password and try again.', true);
+  else if (joining && l.startsWith('status: mode=wifi')) {
+    const ip = (l.match(/ip=([\d.]+)/) || [])[1];
+    finish('');
+    $('pass').value = '';
+    const a = document.createElement('a');
+    a.href = 'http://' + ip + '/';
+    a.textContent = a.href;
+    $('out').append('Connected. Open the LED editor: ', a);
+  }
+}
+function finish(text, bad) {
+  clearTimeout(timer);
+  joining = false;
+  $('go').disabled = false;
+  say(text, bad);
+}
+$('connect').onclick = async () => {
+  try {
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239a }] });
+  } catch { return; }
+  try {
+    await port.open({ baudRate: 115200 });
+  } catch {
+    say('Could not open the board. Close any other program using its serial port, then try again.', true);
+    return;
+  }
+  readLoop();
+  $('one').hidden = true;
+  $('two').hidden = false;
+  $('go').disabled = false;
+  say('Looking for networks…');
+  $('ssid').focus();
+  scanTimer = setTimeout(() => say('The board is not answering. Install the firmware in step 1 first, then reload this page.', true), 15000);
+  await send('s');
+};
+$('reveal').onchange = e => { $('pass').type = e.target.checked ? 'text' : 'password'; };
+$('two').onsubmit = async e => {
+  e.preventDefault();
+  $('go').disabled = true;
+  joining = true;
+  say('Connecting. This can take 30 seconds…');
+  timer = setTimeout(() => finish('No answer from the board. Unplug it, plug it back in and try again.', true), 45000);
+  try { await send('w' + $('ssid').value + '\t' + $('pass').value); }
+  catch { finish('Could not send the details to the board. Try again.', true); }
+};
+
+// ---------- Installing firmware ----------
+function flashSay(text, bad) { $('flashOut').className = bad ? 'out bad' : 'out'; $('flashOut').textContent = text; }
+
+async function install(port, { ESPLoader, Transport }) {
+  let lastStep = Date.now(), watchdog;
+  const step = text => { lastStep = Date.now(); flashSay(text); };
+  // A stuck USB link never reports an error, so give up after 40 quiet seconds.
+  const stuck = new Promise((_, fail) => {
+    watchdog = setInterval(() => { if (Date.now() - lastStep > 40000) fail(new Error('the board stopped answering')); }, 1000);
+  });
+  const work = async () => {
+    step('Downloading the firmware…');
+    const get = async name => {
+      const r = await fetch('firmware/' + name, { cache: 'no-cache' });
+      if (!r.ok) throw new Error('could not download ' + name);
+      return r;
+    };
+    const files = await (await get('manifest.json')).json();
+    for (const f of files) {
+      f.data = new Uint8Array(await (await get(f.name)).arrayBuffer());
+      if (f.data.length !== f.size) throw new Error(f.name + ' is incomplete');
+    }
+    step('Connecting to the board…');
+    const transport = new Transport(port, false);
+    const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, write() {}, writeLine(t) { console.log(t); } } });
+    const chip = await loader.main('no_reset');
+    if (!/ESP32-S3/.test(chip)) throw new Error('this is not an ESP32-S3 board');
+    step('Checking the board…');
+    const matches = async f => (await loader.flashMd5sum(f.address, f.size)) === f.md5;
+    let sameLayout = true;
+    // Any TinyUF2 version works with this layout, so only these two decide it.
+    for (const f of files.filter(f => /^(bootloader|partitions)/.test(f.name))) if (!await matches(f)) sameLayout = false;
+    const todo = files.filter(f => !sameLayout || !f.base);
+    const total = todo.reduce((n, f) => n + f.size, 0);
+    const before = todo.map((_, i) => todo.slice(0, i).reduce((n, f) => n + f.size, 0));
+    $('bar').hidden = false;
+    step('Installing. Keep the cable plugged in…');
+    await loader.writeFlash({
+      fileArray: todo.map(f => ({ data: f.data, address: f.address })),
+      flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
+      reportProgress(i, written, size) {
+        lastStep = Date.now();
+        $('bar').value = 100 * (before[i] + todo[i].size * written / size) / total;
+      },
+    });
+    step('Verifying…');
+    for (const f of todo) if (!await matches(f)) throw new Error('the installed copy of ' + f.name + ' does not match');
+    $('bar').value = 100;
+    // Leave download mode by letting the chip's watchdog reset it. USB has no reset line.
+    try {
+      await loader.writeReg(0x6000812C, 0, 1);
+      await loader.writeReg(0x600080B0, 0x50D83AA1);
+      await loader.writeReg(0x6000809C, 2000);
+      await loader.writeReg(0x60008098, 0xD0000102);
+      await loader.writeReg(0x600080B0, 0);
+    } catch {}
+    await Promise.race([transport.disconnect().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+  };
+  try { await Promise.race([work(), stuck]); } finally { clearInterval(watchdog); }
+}
+
+let failed = false;
+$('install').onclick = async () => {
+  if (failed) return location.reload();  // frees a stuck port
+  let chosen;
+  try { chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] }); } catch {
+    flashSay('No board chosen. If the list was empty, repeat step 2: hold BOOT, press RESET, release BOOT.');
+    return;
+  }
+  $('install').disabled = $('connect').disabled = true;
+  try {
+    await install(chosen, await import('./vendor/esptool-js-0.7.1.js'));
+    flashSay('Installed and verified. The board is restarting. If the panel stays dark after 10 seconds, press RESET once. Next, connect it to Wi-Fi below.');
+  } catch (e) {
+    console.error(e);
+    failed = true;
+    $('install').textContent = 'Reload and try again';
+    flashSay('Install failed: ' + ((e && e.message) || e) + '. Hold BOOT, press RESET, release BOOT, then try again.', true);
+  }
+  $('install').disabled = $('connect').disabled = false;
+};
+
+if (!navigator.serial) {
+  $('connect').disabled = $('install').disabled = true;
+  const text = 'This browser cannot talk to USB devices. Open this page in Google Chrome or Microsoft Edge on a computer.';
+  say(text, true);
+  flashSay(text, true);
+}
+</script>
+</body>
+</html>

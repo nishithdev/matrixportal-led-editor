@@ -1,0 +1,6 @@
+# Board backups contain Wi-Fi and Home Assistant credentials
+backup/
+.claude/
+build/
+.DS_Store
+__pycache__/

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "bootloader.bin",
+    "address": 0,
+    "size": 23344,
+    "base": true,
+    "md5": "a71d0f9f98f3ea18f2dfa78c5abd1792"
+  },
+  {
+    "name": "partitions.bin",
+    "address": 32768,
+    "size": 3072,
+    "base": true,
+    "md5": "577d15bd2b716d1e5a6d9cd3fc26d1dc"
+  },
+  {
+    "name": "boot_app0.bin",
+    "address": 57344,
+    "size": 8192,
+    "base": false,
+    "md5": "e6327541e2dc394ca2c3b3280ac0f39f"
+  },
+  {
+    "name": "app.bin",
+    "address": 65536,
+    "size": 1088544,
+    "base": false,
+    "md5": "0c7238c624f92e68663cc20b3712d969"
+  },
+  {
+    "name": "tinyuf2.bin",
+    "address": 4259840,
+    "size": 206224,
+    "base": true,
+    "md5": "ec625fb90621ef2bf7fb7505e34f759b"
+  }
+]

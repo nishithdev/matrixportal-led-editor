@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LED Matrix</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#1b1d20;--raised:#282b2f;--line:#3b3f45;--text:#eceded;--dim:#a9adb3;--amber:#ffb84d;--ink:#1a1204;--bad:#ff8a7a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:12px 16px 28px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:44px}
+h1{font-size:18px;margin:0 auto 0 0}
+a{color:var(--amber)}
+#status{display:flex;align-items:center;gap:8px;color:var(--dim)}
+#status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--bad)}
+#status.on::before{background:#5fd38a}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.group{display:flex;gap:2px;background:var(--raised);border-radius:8px;padding:3px}
+.push{margin-left:auto}
+button{font:inherit;color:var(--text);background:transparent;border:0;border-radius:6px;min-height:40px;min-width:40px;padding:0 12px;cursor:pointer;touch-action:manipulation}
+button:hover{background:var(--line)}
+button[aria-pressed=true]{background:var(--text);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default;background:transparent}
+#save{background:var(--amber);color:var(--ink);font-weight:600;padding:0 18px}
+#save:disabled{background:var(--amber)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+#view{overflow:auto;background:#060607;border:1px solid var(--line);border-radius:6px;max-height:72vh;position:relative}
+#leds{display:block;margin:0 auto;touch-action:none;cursor:crosshair;outline-offset:-2px}
+#leds.move{touch-action:pan-x pan-y;cursor:grab}
+#leds.off{opacity:.35;cursor:not-allowed}
+#readout{font-variant-numeric:tabular-nums;color:var(--dim);min-height:21px;margin:8px 0 0}
+#swatches{display:flex;flex-wrap:wrap;gap:6px}
+#swatches button{width:36px;min-width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border:1px solid #0006}
+#swatches button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:2px}
+label{display:flex;align-items:center;gap:10px}
+input[type=color]{width:56px;height:40px;padding:2px;background:var(--raised);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+input[type=range]{width:min(240px,45vw);accent-color:var(--amber);height:40px}
+#bval{font-variant-numeric:tabular-nums;min-width:3ch}
+#note{color:var(--dim);margin:4px 0 0;max-width:65ch}
+#msg{min-height:21px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>LED Matrix</h1>
+  <a id="wifi" href="/wifi" hidden>Set up Wi-Fi</a>
+  <span id="status" role="status">Connecting…</span>
+</header>
+
+<div class="row">
+  <div class="group" id="tools" role="group" aria-label="Tools">
+    <button data-tool="paint" title="Paint (B)">Paint</button>
+    <button data-tool="erase" title="Erase (E)">Erase</button>
+    <button data-tool="fill" title="Fill (F)">Fill</button>
+    <button data-tool="pick" title="Pick a colour from the panel (I)">Pick</button>
+    <button data-tool="move" title="Move the view (M)">Move</button>
+  </div>
+  <div class="group" role="group" aria-label="History">
+    <button id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+    <button id="clear">Clear</button>
+  </div>
+  <div class="group push" role="group" aria-label="Zoom">
+    <button id="zout" aria-label="Zoom out">−</button>
+    <button id="zfit">Fit</button>
+    <button id="zin" aria-label="Zoom in">+</button>
+  </div>
+</div>
+
+<div id="view"><canvas id="leds" class="off" tabindex="0" role="application" aria-label="LED grid, 64 by 32. Arrow keys move, space uses the selected tool." aria-describedby="readout"></canvas></div>
+<p id="readout" aria-live="polite">Point at an LED</p>
+
+<div class="row">
+  <label>Colour <input type="color" id="color" value="#ff7a00"></label>
+  <div id="swatches" role="group" aria-label="Quick colours"></div>
+</div>
+<div class="row">
+  <label>Brightness <input type="range" id="bright" min="0" max="255" value="40"> <span id="bval">40</span></label>
+  <button id="save" class="push">Save to panel</button>
+</div>
+<p id="note">Drawing shows on the panel straight away. Save keeps it, and the brightness, for the next time the panel powers on.</p>
+<p id="msg" role="status"></p>
+</main>
+
+<script>
+'use strict';
+const W = 64, H = 32, N = W * H;
+const PIXELS = 1, FRAME = 2, BRIGHT = 3, SAVE = 4, SAVED = 5, MODE = 7;
+const $ = id => document.getElementById(id);
+const canvas = $('leds'), ctx = canvas.getContext('2d'), view = $('view');
+
+const px = new Uint32Array(N);       // 0xRRGGBB
+let online = false, tool = 'paint', color = 0xff7a00;
+let undo = [], redo = [], stroke = null;
+let cell = 10, scale = 1, zoom = 1, cursor = 0, showCursor = false;
+const dirty = new Set();
+let drawQueued = false;
+
+const hex = v => '#' + v.toString(16).padStart(6, '0');
+
+// ---------- Drawing the grid ----------
+function layout() {
+  const fit = view.clientWidth / W;
+  cell = Math.max(fit, Math.min(40, fit * zoom));
+  const cssW = Math.floor(cell * W);
+  // Cap the bitmap size: phones refuse very large canvases.
+  scale = Math.min(window.devicePixelRatio || 1, 4096 / cssW);
+  const size = Math.max(1, Math.round(cssW * scale / W));
+  canvas.width = size * W;
+  canvas.height = size * H;
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssW / 2 + 'px';
+  ctx.fillStyle = '#060607';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < N; i++) dirty.add(i);
+  queueDraw();
+}
+function queueDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    const s = canvas.width / W;
+    for (const i of dirty) {
+      const x = i % W * s, y = (i / W | 0) * s;
+      ctx.fillStyle = '#060607';
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = px[i] ? hex(px[i]) : '#212327';
+      ctx.beginPath();
+      ctx.arc(x + s / 2, y + s / 2, s * .42, 0, 7);
+      ctx.fill();
+      if (showCursor && i === cursor) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = Math.max(1, s * .12);
+        ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, s - ctx.lineWidth, s - ctx.lineWidth);
+      }
+    }
+    dirty.clear();
+  });
+}
+function show(i, v) {
+  if (px[i] === v) return;
+  px[i] = v;
+  dirty.add(i);
+  queueDraw();
+}
+function setZoom(z) {
+  const cx = (view.scrollLeft + view.clientWidth / 2) / canvas.clientWidth;
+  const cy = (view.scrollTop + view.clientHeight / 2) / canvas.clientHeight;
+  zoom = Math.max(1, Math.min(z, 40 / (view.clientWidth / W)));
+  layout();
+  view.scrollLeft = cx * canvas.clientWidth - view.clientWidth / 2;
+  view.scrollTop = cy * canvas.clientHeight - view.clientHeight / 2;
+}
+
+// ---------- Connection ----------
+let ws, lastHeard = 0, retry = 0;
+const pending = new Set();
+let pendingBright = null, saveTimer = 0;
+
+function connect() {
+  clearTimeout(retry);
+  const s = ws = new WebSocket('ws://' + location.hostname + ':81/');
+  s.binaryType = 'arraybuffer';
+  lastHeard = Date.now();
+  s.onmessage = e => { if (s === ws) receive(new Uint8Array(e.data)); };
+  s.onclose = () => { if (s === ws) dropped(); };
+}
+function dropped() {
+  const old = ws;
+  ws = null;
+  if (old) try { old.close(); } catch {}
+  setOnline(false);
+  clearTimeout(retry);
+  retry = setTimeout(connect, 1500);
+}
+// The board sends a heartbeat every 3 s, so silence means the link is dead.
+setInterval(() => { if (ws && Date.now() - lastHeard > 10000) dropped(); }, 1000);
+
+function setOnline(on) {
+  online = on;
+  $('status').textContent = on ? 'Connected' : 'Disconnected. Reconnecting…';
+  $('status').classList.toggle('on', on);
+  canvas.classList.toggle('off', !on);
+  if (!on) {
+    stroke = null;
+    last = null;
+    pending.clear();
+    pendingBright = null;
+    if (saveTimer) saveDone(false);
+  }
+  refresh();
+}
+function receive(d) {
+  lastHeard = Date.now();
+  if (d[0] === FRAME && d.length === 1 + N * 3) {
+    for (let i = 0; i < N; i++) show(i, d[1 + i * 3] << 16 | d[2 + i * 3] << 8 | d[3 + i * 3]);
+    if (!online) setOnline(true);
+  } else if (d[0] === PIXELS) {
+    for (let p = 1; p + 4 < d.length; p += 5) show(d[p + 1] * W + d[p], d[p + 2] << 16 | d[p + 3] << 8 | d[p + 4]);
+  } else if (d[0] === BRIGHT) {
+    $('bright').value = d[1];
+    $('bval').textContent = d[1];
+  } else if (d[0] === SAVED) {
+    saveDone(d[1] === 1);
+  } else if (d[0] === MODE) {
+    $('wifi').hidden = d[1] !== 1;
+  }
+}
+function flush() {
+  if (!online || ws.readyState !== 1 || ws.bufferedAmount > 20000) return;
+  if (pending.size) {
+    const m = new Uint8Array(1 + pending.size * 5);
+    m[0] = PIXELS;
+    let p = 1;
+    for (const i of pending) {
+      m.set([i % W, i / W | 0, px[i] >> 16, px[i] >> 8 & 255, px[i] & 255], p);
+      p += 5;
+    }
+    pending.clear();
+    ws.send(m);
+  }
+  if (pendingBright !== null) {
+    ws.send(new Uint8Array([BRIGHT, pendingBright]));
+    pendingBright = null;
+  }
+}
+setInterval(flush, 40);
+
+// ---------- Editing ----------
+function put(i, v) {
+  if (px[i] === v) return;
+  if (!stroke.has(i)) stroke.set(i, [px[i], v]);
+  else stroke.get(i)[1] = v;
+  show(i, v);
+  pending.add(i);
+}
+function begin() { stroke = new Map(); }
+function commit() {
+  if (stroke && stroke.size) {
+    undo.push(stroke);
+    if (undo.length > 200) undo.shift();
+    redo = [];
+  }
+  stroke = null;
+  refresh();
+}
+function step(from, to, side) {
+  if (!online || stroke || !from.length) return;
+  const s = from.pop();
+  for (const [i, v] of s) { show(i, v[side]); pending.add(i); }
+  to.push(s);
+  refresh();
+}
+function fill(start, v) {
+  const old = px[start];
+  if (old === v) return;
+  const todo = [start];
+  while (todo.length) {
+    const i = todo.pop(), x = i % W;
+    if (px[i] !== old) continue;
+    put(i, v);
+    if (x > 0) todo.push(i - 1);
+    if (x < W - 1) todo.push(i + 1);
+    if (i >= W) todo.push(i - W);
+    if (i < N - W) todo.push(i + W);
+  }
+}
+function line(a, b) {
+  const v = tool === 'erase' ? 0 : color;
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
+  for (let k = 0; k <= n; k++) {
+    const x = Math.round(a.x + (b.x - a.x) * k / n), y = Math.round(a.y + (b.y - a.y) * k / n);
+    if (x >= 0 && x < W && y >= 0 && y < H) put(y * W + x, v);
+  }
+}
+function setColor(v) {
+  color = v;
+  $('color').value = hex(v);
+  for (const b of $('swatches').children) b.setAttribute('aria-pressed', +b.dataset.c === v);
+}
+function setTool(t) {
+  tool = t;
+  canvas.classList.toggle('move', t === 'move');
+  for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.tool === t);
+}
+function refresh() {
+  $('undo').disabled = !online || !undo.length;
+  $('redo').disabled = !online || !redo.length;
+  $('clear').disabled = $('bright').disabled = !online;
+  $('save').disabled = !online || !!saveTimer;
+}
+function readout(i) {
+  $('readout').textContent = `x ${i % W}, y ${i / W | 0}: ${px[i] ? hex(px[i]) : 'off'}`;
+}
+function useOnce(i) {              // fill, pick, and single keyboard presses
+  if (tool === 'pick') { if (px[i]) { setColor(px[i]); setTool('paint'); } return; }
+  begin();
+  if (tool === 'fill') fill(i, color);
+  else put(i, tool === 'erase' ? 0 : color);
+  commit();
+}
+
+// ---------- Pointer ----------
+let last = null, pan = null, activeId = null;
+function at(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: Math.floor((e.clientX - r.left) / r.width * W), y: Math.floor((e.clientY - r.top) / r.height * H) };
+}
+const inside = p => p.x >= 0 && p.x < W && p.y >= 0 && p.y < H;
+function moveCursor(i, visible) {
+  dirty.add(cursor);
+  cursor = i;
+  showCursor = visible;
+  dirty.add(i);
+  queueDraw();
+}
+canvas.addEventListener('pointerdown', e => {
+  if (e.button || activeId !== null) return;
+  if (tool === 'move') {
+    if (e.pointerType === 'touch') return;  // the browser scrolls
+    pan = { x: e.clientX + view.scrollLeft, y: e.clientY + view.scrollTop };
+  } else {
+    const p = at(e);
+    if (!online || !inside(p)) return;
+    moveCursor(p.y * W + p.x, false);
+    if (tool === 'fill' || tool === 'pick') { useOnce(cursor); readout(cursor); return; }
+    begin();
+    line(p, p);
+    last = p;
+    readout(cursor);
+  }
+  activeId = e.pointerId;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (activeId !== null && e.pointerId !== activeId) return;
+  if (pan) {
+    view.scrollLeft = pan.x - e.clientX;
+    view.scrollTop = pan.y - e.clientY;
+    return;
+  }
+  const p = at(e);
+  if (last && stroke) { line(last, p); last = p; }
+  if (inside(p)) readout(p.y * W + p.x);
+});
+function endPointer(e) {
+  if (e.pointerId !== activeId) return;
+  activeId = pan = last = null;
+  commit();
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+// ---------- Keyboard ----------
+canvas.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const x = cursor % W, y = cursor / W | 0;
+  let i = cursor;
+  if (e.key === 'ArrowLeft') i = y * W + Math.max(0, x - 1);
+  else if (e.key === 'ArrowRight') i = y * W + Math.min(W - 1, x + 1);
+  else if (e.key === 'ArrowUp') i = Math.max(0, y - 1) * W + x;
+  else if (e.key === 'ArrowDown') i = Math.min(H - 1, y + 1) * W + x;
+  else if (e.key === ' ') { if (online && !stroke && tool !== 'move') useOnce(cursor); }
+  else return;
+  e.preventDefault();
+  moveCursor(i, true);
+  readout(i);
+  const cx = (i % W) * cell, cy = (i / W | 0) * cell;
+  if (cx < view.scrollLeft) view.scrollLeft = cx;
+  if (cx + cell > view.scrollLeft + view.clientWidth) view.scrollLeft = cx + cell - view.clientWidth;
+  if (cy < view.scrollTop) view.scrollTop = cy;
+  if (cy + cell > view.scrollTop + view.clientHeight) view.scrollTop = cy + cell - view.clientHeight;
+});
+canvas.addEventListener('focus', () => { if (canvas.matches(':focus-visible')) moveCursor(cursor, true); });
+canvas.addEventListener('blur', () => moveCursor(cursor, false));
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) step(redo, undo, 1); else step(undo, redo, 0);
+  } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    const t = { b: 'paint', e: 'erase', f: 'fill', i: 'pick', m: 'move' }[k];
+    if (t && !stroke) setTool(t);
+  }
+});
+
+// ---------- Controls ----------
+for (const c of [0xffffff, 0xff0000, 0xff7a00, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00a0]) {
+  const b = document.createElement('button');
+  b.dataset.c = c;
+  b.style.background = hex(c);
+  b.setAttribute('aria-label', { 0xffffff: 'White', 0xff0000: 'Red', 0xff7a00: 'Orange', 0xffd000: 'Yellow', 0x00ff00: 'Green', 0x00ffff: 'Cyan', 0x0000ff: 'Blue', 0x8000ff: 'Purple', 0xff00a0: 'Pink' }[c]);
+  b.onclick = () => pickColor(c);
+  $('swatches').append(b);
+}
+function pickColor(c) {
+  setColor(c);
+  if (tool !== 'fill') setTool('paint');
+}
+$('color').oninput = e => pickColor(parseInt(e.target.value.slice(1), 16));
+$('tools').onclick = e => { if (e.target.dataset.tool) setTool(e.target.dataset.tool); };
+$('undo').onclick = () => step(undo, redo, 0);
+$('redo').onclick = () => step(redo, undo, 1);
+$('clear').onclick = () => {
+  if (!online || stroke) return;
+  begin();
+  for (let i = 0; i < N; i++) put(i, 0);
+  commit();
+};
+$('zin').onclick = () => setZoom(zoom * 1.5);
+$('zout').onclick = () => setZoom(zoom / 1.5);
+$('zfit').onclick = () => setZoom(1);
+$('bright').oninput = e => {
+  pendingBright = +e.target.value;
+  $('bval').textContent = e.target.value;
+};
+$('save').onclick = () => {
+  flush();
+  if (pending.size || pendingBright !== null) { $('msg').textContent = 'Still sending the drawing. Try again in a moment.'; return; }
+  ws.send(new Uint8Array([SAVE]));
+  saveTimer = setTimeout(() => saveDone(false), 6000);
+  $('msg').textContent = 'Saving…';
+  refresh();
+};
+function saveDone(ok) {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  $('msg').textContent = ok ? 'Saved. The panel will show this drawing when it powers on.' : 'The drawing was not saved. Try again.';
+  refresh();
+}
+
+new ResizeObserver(() => layout()).observe(view);
+setTool('paint');
+setColor(color);
+refresh();
+layout();
+connect();
+</script>
+</body>
+</html>
