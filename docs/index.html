@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LED Matrix installer</title>
-<meta name="description" content="Install the LED Matrix editor on an Adafruit MatrixPortal S3 and connect it to Wi-Fi.">
+<title>MatrixPortal S3 LED editor: flash and control a HUB75 panel from your browser</title>
+<meta name="description" content="Free, open-source firmware for the Adafruit MatrixPortal S3 that lets you control every LED on a 64x32 HUB75 RGB matrix panel from a web browser. Flash it over USB from this page.">
+<link rel="canonical" href="https://nishithdev.github.io/matrixportal-led-editor/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MatrixPortal S3 LED editor: flash and control a HUB75 panel from your browser">
+<meta property="og:description" content="Free, open-source firmware for the Adafruit MatrixPortal S3 that lets you control every LED on a 64x32 HUB75 RGB matrix panel from a web browser. Flash it over USB from this page.">
+<meta property="og:url" content="https://nishithdev.github.io/matrixportal-led-editor/">
+<meta property="og:image" content="https://nishithdev.github.io/matrixportal-led-editor/editor.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareSourceCode", "name": "MatrixPortal LED editor", "description": "Free, open-source firmware for the Adafruit MatrixPortal S3 that lets you control every LED on a 64x32 HUB75 RGB matrix panel from a web browser. Flash it over USB from this page.", "url": "https://nishithdev.github.io/matrixportal-led-editor/", "codeRepository": "https://github.com/nishithdev/matrixportal-led-editor", "license": "https://opensource.org/license/mit", "programmingLanguage": ["C++", "JavaScript"], "runtimePlatform": "ESP32-S3 (Adafruit MatrixPortal S3)", "image": "https://nishithdev.github.io/matrixportal-led-editor/editor.png", "author": {"@type": "Person", "name": "nishithdev", "url": "https://github.com/nishithdev"}, "keywords": "MatrixPortal S3, HUB75, RGB LED matrix, ESP32-S3, 64x32, pixel editor, web flasher"}]}</script>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -28,14 +36,18 @@ button:disabled{opacity:.45;cursor:default}
 a:not(.button){color:#ffb84d}
 .out{margin-top:1.25rem;min-height:1.5rem}
 .out.bad{color:#ff8a7a}
+img{display:block;width:100%;height:auto;border:1px solid #3b3f45;border-radius:6px;margin:1rem 0}
+h3{font-size:1rem;margin:1.25rem 0 .25rem}
 progress{display:block;width:100%;height:12px;margin-top:1.25rem;accent-color:#ffb84d}
 summary{cursor:pointer;margin-top:1rem;color:#a9adb3}
 </style>
 </head>
 <body>
 <main>
-<h1>Install the LED Matrix editor</h1>
-<p>Control every LED on a 64×32 HUB75 panel from a web page. You need an Adafruit MatrixPortal S3, a USB-C data cable and a computer.</p>
+<h1>MatrixPortal LED editor</h1>
+<p>Control every LED on a 64×32 HUB75 RGB panel from a web browser. This free, open-source firmware runs on the Adafruit MatrixPortal S3 and serves a pixel editor over your own Wi-Fi.</p>
+<img src="editor.png" width="1100" height="880" alt="The LED editor: a 64 by 32 grid of round LEDs showing a heart and the word LED, with drawing tools, colours and brightness">
+<p>You need a MatrixPortal S3, a 64×32 panel with its own 5 V supply, a USB-C data cable and a computer.</p>
 
 <h2>1. Install</h2>
 <p>Use Google Chrome or Microsoft Edge on a computer. This replaces the program on the board, so back up any files you want to keep first.</p>
@@ -78,7 +90,19 @@ summary{cursor:pointer;margin-top:1rem;color:#a9adb3}
 
 <h2>3. Draw</h2>
 <p>Open the address shown on the panel, or <a href="http://ledmatrix.local/">http://ledmatrix.local</a>, on any device on the same Wi-Fi.</p>
-<p class="dim"><a href="https://github.com/nishithdev/matrixportal-led-editor">Source code and help</a></p>
+
+<h2>Questions</h2>
+<h3>Which boards and panels work?</h3>
+<p>The Adafruit MatrixPortal S3 with a 64×32 HUB75 panel that uses 1/16 scan. Other boards and sizes need changes to the source code.</p>
+<h3>Does it need the internet?</h3>
+<p>Only for this page. After installing, the board works on your local Wi-Fi or its own hotspot, with no account.</p>
+<h3>The panel is blank or garbled. What now?</h3>
+<p>Some panels need a different driver chip setting, which you can change without reinstalling. See <a href="https://github.com/nishithdev/matrixportal-led-editor#troubleshooting">troubleshooting</a>.</p>
+<h3>Can my own program draw on the panel?</h3>
+<p>Yes, over a small <a href="https://github.com/nishithdev/matrixportal-led-editor/blob/main/PROTOCOL.md">WebSocket protocol</a>.</p>
+<h3>How do I go back to CircuitPython?</h3>
+<p>Press RESET twice and copy the <a href="https://circuitpython.org/board/adafruit_matrixportal_s3/">CircuitPython UF2</a> onto the MATRXS3BOOT drive.</p>
+<p class="dim"><a href="https://github.com/nishithdev/matrixportal-led-editor">Source code and documentation</a>. MIT license, with <a href="https://github.com/nishithdev/matrixportal-led-editor/blob/main/THIRD_PARTY_NOTICES.md">third-party components</a>.</p>
 </main>
 <script>
 'use strict';

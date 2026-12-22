@@ -1,0 +1,11 @@
+# MatrixPortal LED editor
+
+> Free, open-source firmware for the Adafruit MatrixPortal S3 that lets you control every LED on a 64x32 HUB75 RGB matrix panel from a web browser. Flash it over USB from this page.
+
+Hardware: Adafruit MatrixPortal S3 (ESP32-S3) and a 64x32 HUB75 panel with 1/16 scan. License: MIT. The board serves the editor on port 80 and accepts drawing commands over a WebSocket on port 81.
+
+- [README](https://raw.githubusercontent.com/nishithdev/matrixportal-led-editor/main/README.md): features, installation, use, troubleshooting, FAQ and building
+- [Protocol](https://raw.githubusercontent.com/nishithdev/matrixportal-led-editor/main/PROTOCOL.md): draw on the panel from your own program
+- [Firmware source](https://raw.githubusercontent.com/nishithdev/matrixportal-led-editor/main/LedMatrix/LedMatrix.ino): Arduino sketch
+- [Web flasher](https://nishithdev.github.io/matrixportal-led-editor/): install over USB from Chrome or Edge
+- [Repository](https://github.com/nishithdev/matrixportal-led-editor)
